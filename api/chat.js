@@ -1,6 +1,4 @@
 
-import { GoogleGenAI } from "@google/genai";
-
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({
@@ -10,6 +8,7 @@ export default async function handler(req, res) {
 
   try {
     const message = req.body?.message;
+    const apiKey = process.env.GEMINI_API_KEY;
 
     if (!message || typeof message !== "string") {
       return res.status(400).json({
@@ -17,30 +16,61 @@ export default async function handler(req, res) {
       });
     }
 
-    if (!process.env.GEMINI_API_KEY) {
+    if (!apiKey) {
       return res.status(500).json({
-        error: "API Key belum dipasang di Vercel."
+        error: "GEMINI_API_KEY belum dipasang di Vercel."
       });
     }
 
-    const ai = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY
-    });
+    const response = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: message }
+              ]
+            }
+          ]
+        })
+      }
+    );
 
-    const result = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: message
-    });
+    const data = await response.json();
+
+    if (!response.ok) {
+      console.error("Gemini API error:", data);
+
+      return res.status(502).json({
+        error: data.error?.message || "Gemini API gagal memberikan jawaban."
+      });
+    }
+
+    const reply = data.candidates?.[0]?.content?.parts
+      ?.map(part => part.text || "")
+      .join("")
+      .trim();
+
+    if (!reply) {
+      return res.status(502).json({
+        error: "AI belum memberikan jawaban. Silakan coba lagi."
+      });
+    }
 
     return res.status(200).json({
-      reply: result.text || "Maaf, AI belum memberikan jawaban."
+      reply: reply
     });
 
   } catch (error) {
-    console.error("Gemini API error:", error);
+    console.error("Server error:", error);
 
     return res.status(500).json({
-      error: "Gagal menghubungkan ke AI. Silakan coba lagi."
+      error: "Terjadi kesalahan server: " + error.message
     });
   }
 }
